@@ -1,0 +1,6 @@
+<label><%= label %></label>
+<select name="<%= name %>">
+  <% headers.forEach(function (h) { %>
+    <option value="<%= h %>" <%= h === selected ? 'selected' : '' %>><%= h %></option>
+  <% }) %>
+</select>

@@ -1,0 +1,36 @@
+<%- include('partials/head') %>
+
+<div style="margin-bottom:20px;">
+  <a href="/status" class="btn-primary" style="font-size:15px;">📊 실시간 응답 현황 보기</a>
+  <span class="hint" style="display:inline; margin-left:8px;">구글 시트에서 현재 미응답자를 즉시 확인</span>
+</div>
+
+<hr style="border:none; border-top:1px solid #e3e6eb; margin-bottom:20px;" />
+
+<div class="steps">
+  <span class="step active">1. 파일 업로드</span>
+  <span class="step">2. 미응답자 확인 / 메일 작성</span>
+  <span class="step">3. 발송 결과</span>
+</div>
+
+<form action="/preview" method="post" enctype="multipart/form-data">
+  <div class="card">
+    <h2>설문 응답 파일</h2>
+    <input type="file" name="responses" accept=".xlsx,.xls,.csv" required />
+    <p class="hint">구글폼 응답을 엑셀 또는 CSV로 내보낸 파일 (사번 컬럼 포함)</p>
+  </div>
+
+  <div class="card">
+    <h2>설문 정보</h2>
+    <label>설문 링크 (URL)</label>
+    <input type="url" name="surveyUrl" placeholder="https://forms.gle/xxxxxxxx" required />
+
+    <label>응답 마감일</label>
+    <input type="text" name="deadline" placeholder="예: 2026-06-27(금) 18:00" required />
+    <p class="hint">메일 본문의 {마감일} 자리에 그대로 들어갑니다.</p>
+  </div>
+
+  <button type="submit" class="btn-primary">미응답자 확인</button>
+</form>
+
+<%- include('partials/foot') %>

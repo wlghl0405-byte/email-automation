@@ -1,0 +1,36 @@
+<%- include('partials/head') %>
+
+<div class="steps">
+  <span class="step done">1. 파일 업로드</span>
+  <span class="step active">2. 컬럼 매핑</span>
+  <span class="step">3. 미응답자 확인 / 메일 작성</span>
+  <span class="step">4. 발송 결과</span>
+</div>
+
+<form action="/preview" method="post">
+  <input type="hidden" name="runId" value="<%= runId %>" />
+  <input type="hidden" name="surveyUrl" value="<%= surveyUrl %>" />
+  <input type="hidden" name="deadline" value="<%= deadline %>" />
+  <input type="hidden" name="subject" value="<%= subject %>" />
+  <textarea name="body" hidden><%= body %></textarea>
+
+  <div class="card">
+    <h2>조직도 컬럼 매핑 (<%= orgRowCount %>명)</h2>
+    <p class="hint">자동으로 컬럼을 감지했습니다. 잘못되었다면 직접 선택해 주세요.</p>
+
+    <%- include('partials/select-column', { headers: orgHeaders, name: 'orgEmployeeId', selected: orgMapping.employeeId, label: '사번 컬럼' }) %>
+    <%- include('partials/select-column', { headers: orgHeaders, name: 'orgName', selected: orgMapping.name, label: '이름 컬럼' }) %>
+    <%- include('partials/select-column', { headers: orgHeaders, name: 'orgDepartment', selected: orgMapping.department, label: '부서 컬럼' }) %>
+    <%- include('partials/select-column', { headers: orgHeaders, name: 'orgEmail', selected: orgMapping.email, label: '이메일 컬럼' }) %>
+  </div>
+
+  <div class="card">
+    <h2>설문 응답 컬럼 매핑 (<%= responseRowCount %>건)</h2>
+    <%- include('partials/select-column', { headers: responseHeaders, name: 'responseEmployeeId', selected: responseMapping.employeeId, label: '사번 컬럼' }) %>
+  </div>
+
+  <button type="submit" class="btn-primary">다음: 미응답자 확인</button>
+  <a href="/" class="btn-secondary">처음으로</a>
+</form>
+
+<%- include('partials/foot') %>

@@ -1,0 +1,86 @@
+<%- include('partials/head') %>
+
+<div class="steps">
+  <span class="step done">1. 현황 확인</span>
+  <span class="step active">2. 메일 작성</span>
+  <span class="step">3. 발송 결과</span>
+</div>
+
+<div class="card">
+  <p style="margin:0;">
+    조직도 <b><%= totalOrgCount %></b>명 &nbsp;/&nbsp;
+    응답 <b><%= totalResponseCount %></b>건 &nbsp;/&nbsp;
+    <span class="fail">미응답 <b><%= recipients.length %></b>명</span>
+  </p>
+</div>
+
+<form action="/send" method="post" id="sendForm">
+  <input type="hidden" name="runId" value="<%= runId %>" />
+  <input type="hidden" name="responseEmployeeId" value="<%= responseEmployeeId %>" />
+
+  <div class="card">
+    <h2>메일 내용</h2>
+    <label>제목</label>
+    <input type="text" name="subject" id="subjectInput" value="<%= subject %>" />
+
+    <label>본문 (HTML)</label>
+    <textarea name="body" id="bodyInput" rows="16"><%= body %></textarea>
+  </div>
+
+  <div class="card">
+    <h2>발송 대상 (<%= recipients.length %>명)</h2>
+    <% if (recipients.length === 0) { %>
+      <p class="hint">미응답자가 없습니다.</p>
+    <% } else { %>
+      <button type="button" id="toggleAll" class="btn-secondary">전체 선택/해제</button>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th style="width:40px;"></th><th>사번</th><th>이름</th><th>부서</th><th>이메일</th></tr>
+          </thead>
+          <tbody>
+            <% recipients.forEach(function(r) { %>
+              <tr>
+                <td style="text-align:center;"><input type="checkbox" name="selectedIds" value="<%= r.employeeId %>" checked /></td>
+                <td><%= r.employeeId %></td>
+                <td><%= r.name %></td>
+                <td><%= r.department %></td>
+                <td><%= r.email %></td>
+              </tr>
+            <% }) %>
+          </tbody>
+        </table>
+      </div>
+    <% } %>
+  </div>
+
+  <% if (recipients.length > 0) { %>
+    <button type="submit" class="btn-primary">선택한 대상에게 메일 발송</button>
+  <% } %>
+  <a href="/" class="btn-secondary">← 현황으로</a>
+</form>
+
+<script>
+  var toggleBtn = document.getElementById('toggleAll');
+  if (toggleBtn) {
+    toggleBtn.addEventListener('click', function () {
+      var boxes = document.querySelectorAll('input[name="selectedIds"]');
+      var allChecked = Array.prototype.every.call(boxes, function (b) { return b.checked; });
+      boxes.forEach(function (b) { b.checked = !allChecked; });
+    });
+  }
+
+  document.getElementById('sendForm').addEventListener('submit', function (e) {
+    var count = document.querySelectorAll('input[name="selectedIds"]:checked').length;
+    if (count === 0) {
+      alert('발송 대상을 1명 이상 선택해 주세요.');
+      e.preventDefault();
+      return;
+    }
+    if (!confirm(count + '명에게 메일을 발송합니다. 계속하시겠습니까?')) {
+      e.preventDefault();
+    }
+  });
+</script>
+
+<%- include('partials/foot') %>

@@ -1,0 +1,68 @@
+<%- include('partials/head') %>
+
+<div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:16px;">
+  <span style="font-size:13px; color:#888;">마지막 갱신: <b><%= fetchedAt %></b></span>
+  <button onclick="location.reload()" class="btn-primary" style="margin:0;">새로고침</button>
+</div>
+
+<div class="card">
+  <h2>응답 현황</h2>
+  <div class="stat-row">
+    <div class="stat-box">
+      <div class="stat-num"><%= totalOrgCount %></div>
+      <div class="stat-label">전체 대상</div>
+    </div>
+    <div class="stat-box ok">
+      <div class="stat-num"><%= totalResponseCount %></div>
+      <div class="stat-label">응답 완료</div>
+    </div>
+    <div class="stat-box fail">
+      <div class="stat-num"><%= nonRespondents.length %></div>
+      <div class="stat-label">미응답</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-num"><%= responseRate %>%</div>
+      <div class="stat-label">응답률</div>
+    </div>
+  </div>
+  <div class="progress-bar-wrap">
+    <div class="progress-bar-fill" style="width:<%= responseRate %>%;"></div>
+  </div>
+</div>
+
+<div class="card">
+  <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px;">
+    <h2 style="margin:0;">미응답자 (<%= nonRespondents.length %>명)</h2>
+    <% if (nonRespondents.length > 0) { %>
+    <form action="/preview" method="post">
+      <input type="hidden" name="runId" value="<%= runId %>" />
+      <input type="hidden" name="responseEmployeeId" value="<%= responseEmployeeId %>" />
+      <button type="submit" class="btn-primary" style="margin:0;">메일 발송 준비 →</button>
+    </form>
+    <% } %>
+  </div>
+
+  <% if (nonRespondents.length === 0) { %>
+    <p style="font-size:15px; color:#1e8e3e; margin:0;">🎉 전원 응답 완료!</p>
+  <% } else { %>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>사번</th><th>이름</th><th>부서</th><th>이메일</th></tr>
+        </thead>
+        <tbody>
+          <% nonRespondents.forEach(function(r) { %>
+            <tr>
+              <td><%= r.employeeId %></td>
+              <td><%= r.name %></td>
+              <td><%= r.department %></td>
+              <td><%= r.email %></td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+  <% } %>
+</div>
+
+<%- include('partials/foot') %>

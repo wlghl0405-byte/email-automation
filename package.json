@@ -1,0 +1,22 @@
+{
+  "name": "email-automation",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AI 활용 현황 조사 미응답자 대상 두레이 메일 리마인드 발송 웹앱",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "ejs": "^3.1.10",
+    "express": "^4.21.2",
+    "express-session": "^1.19.0",
+    "multer": "^1.4.5-lts.1",
+    "nodemailer": "^9.0.0",
+    "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "smtp-server": "^3.13.4"
+  }
+}

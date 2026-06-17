@@ -1,0 +1,43 @@
+<%- include('partials/head') %>
+
+<div class="steps">
+  <span class="step done">1. 현황 확인</span>
+  <span class="step done">2. 메일 작성</span>
+  <span class="step active">3. 발송 결과</span>
+</div>
+
+<div class="card">
+  <h2>발송 결과</h2>
+  <p>
+    성공 <b class="ok"><%= successCount %></b>건 /
+    실패 <b class="fail"><%= failCount %></b>건
+    (전체 <%= results.length %>건)
+  </p>
+  <a href="/download/<%= runId %>" class="btn-secondary">결과 CSV 다운로드</a>
+</div>
+
+<div class="card">
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>사번</th><th>이름</th><th>부서</th><th>이메일</th><th>상태</th><th>에러</th></tr>
+      </thead>
+      <tbody>
+        <% results.forEach(function (r) { %>
+          <tr class="<%= r.status === 'success' ? 'row-ok' : 'row-fail' %>">
+            <td><%= r.employeeId %></td>
+            <td><%= r.name %></td>
+            <td><%= r.department %></td>
+            <td><%= r.email %></td>
+            <td><%= r.status === 'success' ? '성공' : '실패' %></td>
+            <td><%= r.error %></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<a href="/" class="btn-primary">← 현황으로 돌아가기</a>
+
+<%- include('partials/foot') %>
