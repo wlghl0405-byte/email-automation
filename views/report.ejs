@@ -1,0 +1,75 @@
+<%- include('partials/head') %>
+
+<div class="card">
+  <h2>보고 현황 기록</h2>
+  <p style="margin:0;font-size:13px;color:#64748b;">응답 현황 데이터를 Google 스프레드시트에 기록합니다. (기준: 당일 17:00)</p>
+</div>
+
+<% if (!webhookConfigured) { %>
+<div class="card" style="border-left:4px solid #f59e0b;background:#fffbeb;">
+  <h2 style="color:#b45309;margin:0 0 12px;">Apps Script 1회 설정 필요</h2>
+  <ol style="margin:0 0 16px;padding-left:20px;line-height:2.2;font-size:14px;">
+    <li><a href="https://docs.google.com/spreadsheets/d/<%= reportSheetId %>/edit" target="_blank" style="color:#2563eb;">보고 시트 열기</a></li>
+    <li>상단 메뉴 → <b>확장 프로그램 &gt; Apps Script</b></li>
+    <li>기존 코드 전체 삭제 후 아래 코드 붙여넣기</li>
+    <li><b>배포 &gt; 새 배포</b> → 유형: 웹 앱 → 액세스 권한: <b>모든 사용자</b> → 배포</li>
+    <li>생성된 URL을 <code>.env</code>의 <code>GOOGLE_SHEETS_WEBHOOK_URL=</code> 뒤에 붙여넣고 서버 재시작</li>
+  </ol>
+  <details>
+    <summary style="cursor:pointer;font-weight:600;color:#2563eb;font-size:13px;">Apps Script 코드 보기</summary>
+    <pre style="background:#1e293b;color:#e2e8f0;padding:16px;border-radius:8px;font-size:12px;overflow-x:auto;margin-top:8px;white-space:pre-wrap;"><%= appsScriptCode %></pre>
+  </details>
+</div>
+<% } %>
+
+<div class="card">
+  <h2>현재 응답 현황</h2>
+  <div class="stat-row">
+    <div class="stat-box">
+      <div class="stat-num"><%= totalOrgCount.toLocaleString() %></div>
+      <div class="stat-label">전체 대상</div>
+    </div>
+    <div class="stat-box ok">
+      <div class="stat-num"><%= totalResponseCount.toLocaleString() %></div>
+      <div class="stat-label">응답 완료</div>
+    </div>
+    <div class="stat-box fail">
+      <div class="stat-num"><%= nonRespondentCount.toLocaleString() %></div>
+      <div class="stat-label">미응답</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-num"><%= responseRate %>%</div>
+      <div class="stat-label">응답률</div>
+    </div>
+  </div>
+  <p style="margin:8px 0 0;font-size:12px;color:#94a3b8;">조회 시각: <%= fetchedAt %></p>
+</div>
+
+<form action="/report/push" method="post">
+  <div class="card">
+    <label>날짜</label>
+    <input type="text" name="date" value="<%= today %>" style="max-width:160px;" />
+
+    <label style="margin-top:12px;">비고</label>
+    <input type="text" name="note" value="<%= defaultNote %>" placeholder="예) 리마인드 메일 발송 (1,358명)" />
+
+    <input type="hidden" name="totalResponseCount" value="<%= totalResponseCount %>" />
+    <input type="hidden" name="totalOrgCount" value="<%= totalOrgCount %>" />
+  </div>
+
+  <% if (pushResult) { %>
+    <div class="card" style="border-left:4px solid #22c55e;background:#f0fdf4;">
+      <b class="ok">시트 기록 완료</b> — <%= pushResult.date %> &nbsp; <%= Number(pushResult.responseCount).toLocaleString() %>건 (<%= pushResult.responseRate %>%)
+    </div>
+  <% } %>
+  <% if (pushError) { %>
+    <div class="card" style="border-left:4px solid #dc2626;background:#fef2f2;">
+      <b class="fail">기록 실패</b>: <%= pushError %>
+    </div>
+  <% } %>
+
+  <button type="submit" class="btn-primary" <%= !webhookConfigured ? 'disabled title="Apps Script 설정 후 사용 가능"' : '' %>>시트에 기록</button>
+  <a href="/" class="btn-secondary">← 메인으로</a>
+</form>
+
+<%- include('partials/foot') %>

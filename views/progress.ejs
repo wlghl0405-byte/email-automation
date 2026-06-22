@@ -1,0 +1,116 @@
+<%- include('partials/head') %>
+
+<div class="steps">
+  <span class="step done">1. 현황 확인</span>
+  <span class="step done">2. 메일 작성</span>
+  <span class="step active">3. 발송 결과</span>
+</div>
+
+<div class="card" id="mainCard">
+  <% if (done) { %>
+    <h2>발송 완료</h2>
+    <p style="margin:0 0 16px;">
+      성공 <b class="ok"><%= successCount.toLocaleString() %></b>건 /
+      실패 <b class="fail"><%= failCount.toLocaleString() %></b>건
+      (전체 <%= total.toLocaleString() %>건)
+    </p>
+    <div style="display:flex;gap:12px;flex-wrap:wrap;">
+      <a href="/result/<%= jobId %>" class="btn-primary">결과 상세 보기</a>
+      <a href="/download/<%= runId %>" class="btn-secondary">결과 CSV 다운로드</a>
+    </div>
+  <% } else { %>
+    <h2>메일 발송 진행 중</h2>
+    <div style="background:#e2e8f0;border-radius:8px;height:14px;overflow:hidden;margin:16px 0 12px;">
+      <div id="progressBar" style="background:#2563eb;height:100%;transition:width 0.4s ease;width:<%= total > 0 ? Math.round(sent/total*100) : 0 %>%;"></div>
+    </div>
+    <p id="progressText" style="font-size:16px;font-weight:600;margin:0 0 6px;">
+      <span id="sentCount"><%= sent.toLocaleString() %></span> / <%= total.toLocaleString() %>건 완료
+      (<span id="pctText"><%= total > 0 ? Math.round(sent/total*100) : 0 %></span>%)
+    </p>
+    <p id="batchStatus" style="font-size:13px;color:#64748b;margin:0 0 12px;min-height:18px;"></p>
+    <p style="font-size:12px;color:#94a3b8;margin:0;">페이지를 닫아도 발송은 서버에서 계속됩니다.</p>
+  <% } %>
+</div>
+
+<% if (!done) { %>
+<script>
+  var jobId = '<%= jobId %>';
+  var runId = '<%= runId %>';
+  var total = <%= total %>;
+  var countdownTimer = null;
+
+  var bar = document.getElementById('progressBar');
+  var sentEl = document.getElementById('sentCount');
+  var pctEl = document.getElementById('pctText');
+  var batchEl = document.getElementById('batchStatus');
+
+  function updateProgress(sent) {
+    var pct = total > 0 ? Math.round(sent / total * 100) : 0;
+    bar.style.width = pct + '%';
+    sentEl.textContent = sent.toLocaleString();
+    pctEl.textContent = pct;
+  }
+
+  function clearCountdown() {
+    if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null; }
+    batchEl.textContent = '';
+  }
+
+  var es = new EventSource('/api/progress/' + jobId);
+
+  es.addEventListener('state', function(e) {
+    var d = JSON.parse(e.data);
+    updateProgress(d.sent);
+  });
+
+  es.addEventListener('mail', function(e) {
+    var d = JSON.parse(e.data);
+    clearCountdown();
+    updateProgress(d.sent);
+  });
+
+  es.addEventListener('batch-pause', function(e) {
+    var d = JSON.parse(e.data);
+    var remaining = Math.round(d.pauseMs / 1000);
+    function tick() {
+      batchEl.textContent = '배치 ' + d.batchNum + '/' + d.totalBatches + ' 완료 — 다음 배치까지 ' + remaining + '초...';
+      if (remaining <= 0) clearCountdown();
+      remaining--;
+    }
+    tick();
+    countdownTimer = setInterval(tick, 1000);
+  });
+
+  es.addEventListener('done', function(e) {
+    var d = JSON.parse(e.data);
+    es.close();
+    clearCountdown();
+    document.getElementById('mainCard').innerHTML =
+      '<h2>발송 완료</h2>' +
+      '<p style="margin:0 0 16px;">' +
+        '성공 <b class="ok">' + d.successCount.toLocaleString() + '</b>건 / ' +
+        '실패 <b class="fail">' + d.failCount.toLocaleString() + '</b>건' +
+        ' (전체 ' + total.toLocaleString() + '건)' +
+      '</p>' +
+      '<div style="display:flex;gap:12px;flex-wrap:wrap;">' +
+        '<a href="/result/' + jobId + '" class="btn-primary">결과 상세 보기</a>' +
+        '<a href="/download/' + runId + '" class="btn-secondary">결과 CSV 다운로드</a>' +
+      '</div>';
+  });
+
+  es.addEventListener('error', function(e) {
+    es.close();
+    clearCountdown();
+    try {
+      var d = JSON.parse(e.data);
+      batchEl.style.color = '#dc2626';
+      batchEl.textContent = '오류: ' + d.message;
+    } catch(_) {
+      batchEl.style.color = '#dc2626';
+      batchEl.textContent = '연결이 끊어졌습니다. 페이지를 새로고침 해주세요.';
+    }
+  });
+</script>
+<% } %>
+
+<%- include('partials/foot') %>

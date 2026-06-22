@@ -8,6 +8,7 @@ const crypto = require('crypto');
 
 const matcher = require('./lib/matcher');
 const mailer = require('./lib/mailer');
+const reporter = require('./lib/sheets-reporter');
 const { DEFAULT_SUBJECT, DEFAULT_BODY } = require('./lib/default-template');
 
 const app = express();
@@ -18,7 +19,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, 'views'));
 app.use('/static', express.static(path.join(__dirname, 'public')));
-app.use(express.urlencoded({ extended: true, limit: '5mb' }));
+app.use(express.urlencoded({ extended: true, limit: '5mb', parameterLimit: 10000 }));
 app.use(session({
   secret: process.env.SESSION_SECRET || 'default-secret-change-me',
   resave: false,
@@ -27,6 +28,7 @@ app.use(session({
 }));
 
 const APP_PASSWORD = process.env.APP_PASSWORD || '';
+const jobs = new Map(); // 백그라운드 발송 작업 저장소
 
 function requireAuth(req, res, next) {
   if (req.session.authenticated) return next();
@@ -87,6 +89,13 @@ function findUploadedFile(runId, fieldname) {
     throw new Error(`${fieldname} 파일을 찾을 수 없습니다. 처음부터 다시 시도해 주세요.`);
   }
   return path.join(dir, found);
+}
+
+function broadcastToJob(job, eventName, data) {
+  const payload = `event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`;
+  for (const client of job.sseClients) {
+    client.write(payload);
+  }
 }
 
 // 1단계: 구글 시트 fetch → 미응답자 실시간 계산
@@ -177,11 +186,10 @@ app.post('/preview', requireAuth, (req, res) => {
   }
 });
 
-// 3단계: 선택된 미응답자에게 메일 발송
-app.post('/send', requireAuth, async (req, res) => {
+// 3단계: 백그라운드 발송 시작 → /progress/:jobId 로 리다이렉트
+app.post('/send', requireAuth, (req, res) => {
   try {
     const { runId, subject, body, responseEmployeeId } = req.body;
-
     if (!subject || !body) throw new Error('메일 제목과 본문을 입력해 주세요.');
 
     const orgRows = matcher.readOrgSheet(findOrgFile());
@@ -194,37 +202,241 @@ app.post('/send', requireAuth, async (req, res) => {
     let selectedIds = req.body.selectedIds || [];
     if (!Array.isArray(selectedIds)) selectedIds = [selectedIds];
     const selectedSet = new Set(selectedIds);
-
     const recipients = nonRespondents.filter((r) => selectedSet.has(r.employeeId));
     if (recipients.length === 0) throw new Error('발송 대상으로 선택된 사람이 없습니다.');
 
-    const transporter = mailer.createTransporter();
-    const results = await mailer.sendReminderEmails({
-      transporter,
-      recipients,
-      subjectTemplate: subject,
-      bodyTemplate: body,
-      surveyUrl: SURVEY_URL,
-      startDate: SURVEY_START_DATE,
-      deadline: SURVEY_DEADLINE,
-    });
-
-    const csvLines = ['사번,이름,부서,이메일,상태,에러'];
-    for (const r of results) {
-      const error = (r.error || '').replace(/[\r\n,]/g, ' ');
-      csvLines.push([r.employeeId, r.name, r.department, r.email, r.status, error].join(','));
-    }
-    fs.writeFileSync(
-      path.join(DATA_DIR, runId, 'result.csv'),
-      String.fromCharCode(0xfeff) + csvLines.join('\n'),
-      'utf-8'
-    );
-
-    res.render('result', {
+    const jobId = crypto.randomUUID();
+    const job = {
+      jobId,
       runId,
-      results,
-      successCount: results.filter((r) => r.status === 'success').length,
-      failCount: results.filter((r) => r.status === 'fail').length,
+      status: 'running',
+      results: null,
+      sent: 0,
+      total: recipients.length,
+      error: null,
+      sseClients: new Set(),
+    };
+    jobs.set(jobId, job);
+
+    // 백그라운드 발송 (await 없이 즉시 응답)
+    (async () => {
+      try {
+        const transporter = mailer.createTransporter();
+        const results = await mailer.sendReminderEmails({
+          transporter,
+          recipients,
+          subjectTemplate: subject,
+          bodyTemplate: body,
+          surveyUrl: SURVEY_URL,
+          startDate: SURVEY_START_DATE,
+          deadline: SURVEY_DEADLINE,
+          onProgress: (event) => {
+            if (event.type === 'mail') job.sent = event.sent;
+            broadcastToJob(job, event.type, event);
+          },
+        });
+
+        // 결과 CSV 저장
+        const csvLines = ['사번,이름,부서,이메일,상태,에러'];
+        for (const r of results) {
+          const err = (r.error || '').replace(/[\r\n,]/g, ' ');
+          csvLines.push([r.employeeId, r.name, r.department, r.email, r.status, err].join(','));
+        }
+        fs.writeFileSync(
+          path.join(DATA_DIR, runId, 'result.csv'),
+          String.fromCharCode(0xfeff) + csvLines.join('\n'),
+          'utf-8'
+        );
+
+        job.status = 'done';
+        job.results = results;
+        broadcastToJob(job, 'done', {
+          successCount: results.filter((r) => r.status === 'success').length,
+          failCount: results.filter((r) => r.status === 'fail').length,
+          jobId,
+        });
+        for (const client of job.sseClients) client.end();
+        job.sseClients.clear();
+      } catch (err) {
+        job.status = 'error';
+        job.error = err.message;
+        broadcastToJob(job, 'error', { message: err.message });
+        for (const client of job.sseClients) client.end();
+        job.sseClients.clear();
+      }
+    })();
+
+    res.redirect(`/progress/${jobId}`);
+  } catch (err) {
+    res.status(400).render('error', { message: err.message });
+  }
+});
+
+// 발송 진행률 페이지
+app.get('/progress/:jobId', requireAuth, (req, res) => {
+  const { jobId } = req.params;
+  if (!RUN_ID_RE.test(jobId)) return res.status(404).render('error', { message: '작업을 찾을 수 없습니다.' });
+  const job = jobs.get(jobId);
+  if (!job) return res.status(404).render('error', { message: '작업을 찾을 수 없습니다.' });
+  if (job.status === 'error') return res.render('error', { message: job.error });
+
+  const successCount = job.results ? job.results.filter((r) => r.status === 'success').length : 0;
+  const failCount = job.results ? job.results.filter((r) => r.status === 'fail').length : 0;
+
+  res.render('progress', {
+    jobId,
+    runId: job.runId,
+    sent: job.sent,
+    total: job.total,
+    done: job.status === 'done',
+    successCount,
+    failCount,
+  });
+});
+
+// SSE 진행률 스트림
+app.get('/api/progress/:jobId', requireAuth, (req, res) => {
+  const { jobId } = req.params;
+  if (!RUN_ID_RE.test(jobId)) { res.status(404).end(); return; }
+  const job = jobs.get(jobId);
+  if (!job) { res.status(404).end(); return; }
+
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders();
+
+  if (job.status === 'done') {
+    const successCount = job.results.filter((r) => r.status === 'success').length;
+    const failCount = job.results.filter((r) => r.status === 'fail').length;
+    res.write(`event: done\ndata: ${JSON.stringify({ successCount, failCount, jobId })}\n\n`);
+    res.end();
+    return;
+  }
+
+  if (job.status === 'error') {
+    res.write(`event: error\ndata: ${JSON.stringify({ message: job.error })}\n\n`);
+    res.end();
+    return;
+  }
+
+  // 연결 직후 현재 진행 상태 전송
+  res.write(`event: state\ndata: ${JSON.stringify({ sent: job.sent, total: job.total })}\n\n`);
+
+  job.sseClients.add(res);
+
+  // 연결 유지용 heartbeat
+  const heartbeat = setInterval(() => {
+    if (!res.writableEnded) res.write(': ping\n\n');
+  }, 15000);
+
+  req.on('close', () => {
+    clearInterval(heartbeat);
+    job.sseClients.delete(res);
+  });
+});
+
+// 발송 결과 상세 페이지
+app.get('/result/:jobId', requireAuth, (req, res) => {
+  const { jobId } = req.params;
+  if (!RUN_ID_RE.test(jobId)) return res.status(404).render('error', { message: '결과를 찾을 수 없습니다.' });
+  const job = jobs.get(jobId);
+  if (!job || job.status !== 'done') return res.status(404).render('error', { message: '결과를 찾을 수 없습니다.' });
+  res.render('result', {
+    runId: job.runId,
+    results: job.results,
+    successCount: job.results.filter((r) => r.status === 'success').length,
+    failCount: job.results.filter((r) => r.status === 'fail').length,
+  });
+});
+
+// 보고용 응답 현황 조회 (handleStatus와 동일한 로직)
+async function fetchSurveyStatus() {
+  const fetchRes = await fetch(SHEET_CSV_URL);
+  if (!fetchRes.ok) throw new Error(`구글 시트 조회 실패 (HTTP ${fetchRes.status})`);
+  const csvBuffer = Buffer.from(await fetchRes.arrayBuffer());
+
+  const orgRows = matcher.readOrgSheet(findOrgFile());
+  const sheetData = matcher.readSheetFromBuffer(csvBuffer);
+  const responseEmployeeId = matcher.detectResponseMapping(sheetData.headers).employeeId;
+  const nonRespondents = matcher.findNonRespondentsFromOrg(orgRows, sheetData.rows, { employeeId: responseEmployeeId });
+
+  const totalOrgCount = orgRows.length;
+  const totalResponseCount = sheetData.rows.length;
+  const responseRate = ((totalResponseCount / totalOrgCount) * 100).toFixed(1);
+  const fetchedAt = new Date().toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' });
+
+  const now = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Seoul' }));
+  const days = ['(일)', '(월)', '(화)', '(수)', '(목)', '(금)', '(토)'];
+  const today = `${now.getMonth() + 1}/${now.getDate()}${days[now.getDay()]}`;
+
+  return { totalOrgCount, totalResponseCount, nonRespondentCount: nonRespondents.length, responseRate, fetchedAt, today };
+}
+
+const REPORT_SHEET_ID = '1_gdz80Iw1n1ZnDSOo8iVl7sxg9Z4KsZn-dr8PBTIdXA';
+const APPS_SCRIPT_CODE = `function doPost(e) {
+  var p = JSON.parse(e.postData.contents);
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheets()[0];
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(['날짜', '응답수', '전체 인원', '응답률(%)', '비고']);
+    sheet.getRange(1,1,1,5).setFontWeight('bold');
+  }
+  var data = sheet.getDataRange().getValues();
+  var targetRow = -1;
+  for (var i = 1; i < data.length; i++) {
+    if (String(data[i][0]) === String(p.date)) { targetRow = i + 1; break; }
+  }
+  var row = [p.date, p.responseCount, p.totalCount, p.responseRate, p.note || ''];
+  if (targetRow > 0) {
+    sheet.getRange(targetRow, 1, 1, 5).setValues([row]);
+  } else {
+    sheet.appendRow(row);
+  }
+  return ContentService.createTextOutput(JSON.stringify({success:true}))
+    .setMimeType(ContentService.MimeType.JSON);
+}`;
+
+app.get('/report', requireAuth, async (req, res) => {
+  try {
+    const data = await fetchSurveyStatus();
+    res.render('report', {
+      ...data,
+      webhookConfigured: !!process.env.GOOGLE_SHEETS_WEBHOOK_URL,
+      reportSheetId: REPORT_SHEET_ID,
+      appsScriptCode: APPS_SCRIPT_CODE,
+      defaultNote: '',
+      pushResult: null,
+      pushError: null,
+    });
+  } catch (err) {
+    res.status(400).render('error', { message: err.message });
+  }
+});
+
+app.post('/report/push', requireAuth, async (req, res) => {
+  let pushResult = null;
+  let pushError = null;
+  try {
+    const { date, note, totalResponseCount, totalOrgCount } = req.body;
+    pushResult = await reporter.pushToReportSheet({
+      date,
+      responseCount: Number(totalResponseCount),
+      totalCount: Number(totalOrgCount),
+      note,
+    });
+  } catch (err) {
+    pushError = err.message;
+  }
+  try {
+    const data = await fetchSurveyStatus();
+    res.render('report', {
+      ...data,
+      webhookConfigured: !!process.env.GOOGLE_SHEETS_WEBHOOK_URL,
+      reportSheetId: REPORT_SHEET_ID,
+      appsScriptCode: APPS_SCRIPT_CODE,
+      defaultNote: req.body.note || '',
+      pushResult,
+      pushError,
     });
   } catch (err) {
     res.status(400).render('error', { message: err.message });
