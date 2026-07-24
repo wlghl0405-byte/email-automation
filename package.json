@@ -5,7 +5,17 @@
   "description": "AI 활용 현황 조사 미응답자 대상 두레이 메일 리마인드 발송 웹앱",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "build": "pkg server.js --target node18-win-x64 --output dist/메일발송시스템.exe"
+  },
+  "pkg": {
+    "assets": [
+      "views/**/*",
+      "public/**/*",
+      "lib/**/*",
+      "docs/**/*",
+      "node_modules/ejs/**/*"
+    ]
   },
   "dependencies": {
     "dotenv": "^16.4.5",
